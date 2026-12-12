@@ -1,0 +1,52 @@
+name: canh_bao_te_nga
+description: Ứng dụng cảnh báo té ngã cho người thân và người chăm sóc.
+publish_to: 'none'
+version: 1.0.0+2
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # State management & navigation
+  flutter_riverpod: ^2.5.1
+  go_router: ^14.2.0
+
+  # Network
+  dio: ^5.4.3
+
+  # Firebase
+  firebase_core: ^3.3.0
+  firebase_auth: ^5.1.4
+  firebase_database: ^11.1.0
+  firebase_messaging: ^15.1.0
+  flutter_local_notifications: ^17.2.2
+
+  # UI, Media & Icons
+  cached_network_image: ^3.3.1
+  cupertino_icons: ^1.0.8
+
+  # Storage & Utilities
+  flutter_secure_storage: ^11.2.0
+  shared_preferences: ^2.3.1
+  url_launcher: ^6.3.0
+  intl: any
+  mobile_scanner: ^5.1.1
+
+  # Voice
+  speech_to_text: ^7.5.0
+  flutter_tts: ^4.0.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  test: any
+  flutter_lints: ^4.0.0
+  mocktail: ^1.0.4
+
+flutter:
+  uses-material-design: true
