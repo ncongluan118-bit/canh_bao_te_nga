@@ -1,3 +1,4 @@
+import '../../node/presentation/node_status_card.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -167,6 +168,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           children: [
                             if (_status != null) _buildHeroStatusCard(_status!),
                             if (_status != null) _buildMetricsRow(_status!),
+                            if (!ServerConfigService().isDemoMode)
+                              const Padding(
+                                padding: EdgeInsets.fromLTRB(16, 10, 16, 0),
+                                child: NodeStatusCard(),
+                              ),
                             const SizedBox(height: 10),
                             _buildCameraPreviewCard(),
                             const SizedBox(height: 10),
@@ -314,24 +320,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  /// Lối tắt sang tab Thiết bị IoT và Trợ lý
+  /// Lối tắt sang tab Trợ lý và lịch sử Cảnh báo
   Widget _buildQuickActions() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
         children: [
           _buildQuickActionTile(
-            icon: Icons.lightbulb_rounded,
-            title: 'Thiết bị',
-            subtitle: 'Đèn, còi, ESP32',
-            onTap: () => context.go(AppRoutes.iot),
+            icon: Icons.forum_rounded,
+            title: 'Trợ lý',
+            subtitle: 'Hỏi đáp, hướng dẫn',
+            onTap: () => context.go(AppRoutes.assistant),
           ),
           const SizedBox(width: 10),
           _buildQuickActionTile(
-            icon: Icons.forum_rounded,
-            title: 'Trợ lý',
-            subtitle: 'Hỏi đáp, ra lệnh',
-            onTap: () => context.go(AppRoutes.assistant),
+            icon: Icons.history_rounded,
+            title: 'Lịch sử',
+            subtitle: 'Các lần té ngã',
+            onTap: () => context.go(AppRoutes.alerts),
           ),
         ],
       ),

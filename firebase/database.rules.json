@@ -1,0 +1,30 @@
+{
+  "rules": {
+    "system": {
+      ".read": "auth != null && (root.child('viewers/' + auth.uid).exists() || root.child('nodes/' + auth.uid).exists())",
+      "alerts": {
+        "$alertId": {
+          ".write": "auth != null && root.child('nodes/' + auth.uid).exists()",
+          "acknowledged":   { ".write": "auth != null && root.child('viewers/' + auth.uid).exists()", ".validate": "newData.isBoolean()" },
+          "acknowledgedBy": { ".write": "auth != null && root.child('viewers/' + auth.uid).exists()", ".validate": "newData.isString() && newData.val().length < 80" },
+          "acknowledgedAt": { ".write": "auth != null && root.child('viewers/' + auth.uid).exists()", ".validate": "newData.isNumber()" },
+          "falseAlarm":     { ".write": "auth != null && root.child('viewers/' + auth.uid).exists()", ".validate": "newData.isBoolean()" }
+        },
+        ".indexOn": ["created"]
+      },
+      "node": {
+        "status": { ".write": "auth != null && root.child('nodes/' + auth.uid).exists()" }
+      },
+      "contacts": {
+        ".write": "auth != null && (root.child('viewers/' + auth.uid).exists() || root.child('nodes/' + auth.uid).exists())",
+        ".validate": "newData.child('numbers').exists() && newData.child('ver').isNumber()"
+      }
+    },
+    "viewers": {
+      "$uid": { ".read": "auth != null && auth.uid === $uid" }
+    },
+    "nodes": {
+      "$uid": { ".read": "auth != null && auth.uid === $uid" }
+    }
+  }
+}

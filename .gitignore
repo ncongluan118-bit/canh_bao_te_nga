@@ -25,3 +25,9 @@ local.properties
 .flutter-plugins-dependencies
 
 Sever_DATN/cameras.json
+
+# Server: du lieu chay that, khong dua len Git
+Sever_DATN/settings.json
+**/service-account*.json
+**/*-firebase-adminsdk-*.json
+Sever_DATN/data/

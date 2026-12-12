@@ -35,7 +35,6 @@ class AppConstants {
   // Giới hạn
   static const int maxEmergencyContacts = 3;
   static const int maxAlertHistory = 300;
-  static const int iotCommandTimeoutSeconds = 8;
   static const int inactivityWarningMinutes = 10;
 
   // Joystick & Camera

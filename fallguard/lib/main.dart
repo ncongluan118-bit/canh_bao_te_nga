@@ -7,6 +7,7 @@ import 'app/router.dart';
 import 'app/theme.dart';
 import 'core/constants/app_constants.dart';
 import 'core/network/server_config_service.dart';
+import 'core/notifications/notification_service.dart';
 import 'features/auth/data/auth_service.dart';
 import 'firebase_options.dart';
 
@@ -55,6 +56,7 @@ class _CanhBaoTeNgaAppState extends State<CanhBaoTeNgaApp>
   void initState() {
     super.initState();
     _router = createAppRouter(initialLocation: widget.initialRoute);
+    NotificationService().init(_router);
     WidgetsBinding.instance.addObserver(this);
     _loadThemeMode();
   }

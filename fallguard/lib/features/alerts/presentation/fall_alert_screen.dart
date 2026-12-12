@@ -1,3 +1,4 @@
+import '../../../core/firebase/system_db.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -24,7 +25,6 @@ class _FallAlertScreenState extends State<FallAlertScreen>
 
   int _countdownSeconds = 30;
   Timer? _countdownTimer;
-  bool _isAutoCalling = false;
 
   @override
   void initState() {
@@ -34,19 +34,8 @@ class _FallAlertScreenState extends State<FallAlertScreen>
       duration: const Duration(milliseconds: 500),
     )..repeat(reverse: true);
 
-    _startCountdown();
-  }
-
-  void _startCountdown() {
-    _countdownTimer?.cancel();
-    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (_countdownSeconds > 0) {
-        if (mounted) setState(() => _countdownSeconds--);
-      } else {
-        timer.cancel();
-        _triggerAutoEmergencyCall();
-      }
-    });
+    // v2: node ESP32-C3 đã tự gọi điện và nhắn SMS qua 4G -> app không tự gọi nữa để tránh gọi trùng.
+    _countdownSeconds = -1;
   }
 
   void _cancelCountdown() {
@@ -60,21 +49,6 @@ class _FallAlertScreenState extends State<FallAlertScreen>
         ),
       );
     }
-  }
-
-  Future<void> _triggerAutoEmergencyCall() async {
-    if (_isAutoCalling) return;
-    _isAutoCalling = true;
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('🚨 Hết 30 giây! Đang tự động kết nối cuộc gọi khẩn cấp...'),
-          backgroundColor: AppColors.danger,
-          duration: Duration(seconds: 3),
-        ),
-      );
-    }
-    await _callNumber('0901234567');
   }
 
   @override
@@ -308,7 +282,9 @@ class _FallAlertScreenState extends State<FallAlertScreen>
                         minimumSize: const Size.fromHeight(46),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
-                      onPressed: () => _callNumber('0901234567'),
+                      onPressed: SystemDb().lastContacts.isEmpty
+                          ? null
+                          : () => _callNumber(SystemDb().lastContacts.first),
                       icon: const Icon(Icons.phone_in_talk_rounded, size: 20),
                       label: const Text('Gọi người nhà', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                     ),

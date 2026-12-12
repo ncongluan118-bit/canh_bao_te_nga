@@ -282,7 +282,7 @@ class _CameraScreenState extends State<CameraScreen> {
               personCount: _cameras[i].personCount,
               streamUrl: base.isEmpty
                   ? ''
-                  : '$base/video_feed?cam=${Uri.encodeQueryComponent(_cameras[i].id)}&t=$_streamNonce',
+                  : DioClient().withToken('$base/video_feed?cam=${Uri.encodeQueryComponent(_cameras[i].id)}&t=$_streamNonce'),
               onSelect: () {
                 HttpCameraRepository().selectedCamId = _cameras[i].id;
                 setState(() {});

@@ -1,0 +1,11 @@
+flask
+flask-cors
+waitress
+opencv-python
+numpy
+scipy
+ultralytics
+# Tuy chon: dieu khien PTZ qua ONVIF
+onvif-zeep
+# Tuy chon: gui thong bao te nga qua Firebase Cloud Messaging
+firebase-admin

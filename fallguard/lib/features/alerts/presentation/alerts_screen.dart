@@ -82,6 +82,11 @@ class _AlertsScreenState extends State<AlertsScreen> {
             const SizedBox(height: 12),
             Text('Thời gian: ${_formatDateTime(alert.time)}'),
             Text('Trạng thái: ${alert.statusLabel}'),
+            if (alert.summary.isNotEmpty) Text('Chi tiết: ${alert.summary}'),
+            if (alert.persons != null) Text('Camera thấy: ${alert.persons} người'),
+            for (final step in alert.timeline)
+              Text('• ${step.time.hour.toString().padLeft(2, '0')}:${step.time.minute.toString().padLeft(2, '0')}:${step.time.second.toString().padLeft(2, '0')} — ${step.label}',
+                  style: const TextStyle(fontSize: 13)),
             if (alert.acknowledgedBy != null) Text('Người xử lý: ${alert.acknowledgedBy}'),
           ],
         ),

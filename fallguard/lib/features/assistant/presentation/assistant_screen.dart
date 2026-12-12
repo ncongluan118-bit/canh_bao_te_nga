@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import '../../../app/theme.dart';
-import '../../iot/data/mock_iot_repository.dart';
-import '../../iot/domain/models/iot_state_model.dart';
 
 /// Tab Trợ lý hỏi đáp AI & Giọng nói
 class AssistantScreen extends StatefulWidget {
@@ -23,7 +21,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     'Thời tiết hôm nay',
     'Tình trạng hiện tại',
     'Cảnh báo gần đây',
-    'Bật đèn nhà vệ sinh',
+    'Cách xử lý khi té ngã',
   ];
 
   @override
@@ -31,7 +29,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     super.initState();
     _messages.add(
       _ChatMessage(
-        text: 'Xin chào! Tôi là Trợ lý Cảnh báo té ngã. Bạn có thể hỏi tôi về thời tiết, tình trạng an toàn của người thân, xem cảnh báo hoặc ra lệnh điều khiển thiết bị.',
+        text: 'Xin chào! Tôi là Trợ lý Cảnh báo té ngã. Bạn có thể hỏi tôi về thời tiết, tình trạng an toàn của người thân, xem cảnh báo hoặc hướng dẫn xử lý khi té ngã.',
         isUser: false,
         time: DateTime.now(),
       ),
@@ -65,20 +63,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
         reply = 'Hiện tại hệ thống đang ở trạng thái [AN TOÀN]. Có 1 người trong phòng, tư thế đứng/ngồi bình thường, không ghi nhận dấu hiệu té ngã.';
       } else if (lower.contains('cảnh báo')) {
         reply = 'Lần ghi nhận cảnh báo gần nhất là 42 phút trước: Phát hiện té ngã tại phòng khách. Đã được gửi thông báo tới người chăm sóc.';
-      } else if (lower.contains('bật đèn') || (lower.contains('bật') && lower.contains('đèn'))) {
-        MockIotRepository().send(IotTarget.bathroomLight, 'on');
-        reply = '💡 Đã gửi lệnh [Bật đèn phòng tắm] thành công!';
-      } else if (lower.contains('tắt đèn') || (lower.contains('tắt') && lower.contains('đèn'))) {
-        MockIotRepository().send(IotTarget.bathroomLight, 'off');
-        reply = '💡 Đã gửi lệnh [Tắt đèn phòng tắm] thành công!';
-      } else if (lower.contains('bật còi') || lower.contains('hú còi') || lower.contains('báo động')) {
-        MockIotRepository().send(IotTarget.alarm, 'on');
-        reply = '🚨 Đã kích hoạt [Còi báo động khẩn cấp]!';
-      } else if (lower.contains('tắt còi')) {
-        MockIotRepository().send(IotTarget.alarm, 'off');
-        reply = '🔕 Đã gửi lệnh [Tắt còi báo động] thành công!';
+      } else if (lower.contains('xử lý') || lower.contains('sơ cứu') || lower.contains('làm gì')) {
+        reply = 'Khi người thân bị té ngã: 1) Giữ bình tĩnh, không vội đỡ dậy. 2) Hỏi xem có đau đầu, cổ, hông không. 3) Nếu bất tỉnh, chảy máu hoặc không cử động được, gọi ngay 115. 4) Nếu ổn, đỡ từ từ sang tư thế ngồi và theo dõi thêm.';
       } else {
-        reply = 'Tôi đã nhận được câu hỏi: "$text". Tôi có thể hỗ trợ bạn tra cứu thời tiết, tình trạng an toàn, lịch sử cảnh báo và điều khiển IoT.';
+        reply = 'Tôi đã nhận được câu hỏi: "$text". Tôi có thể hỗ trợ bạn tra cứu thời tiết, tình trạng an toàn, lịch sử cảnh báo và cách xử lý khi té ngã.';
       }
 
       if (mounted) {

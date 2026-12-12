@@ -1,4 +1,10 @@
+import 'package:firebase_auth/firebase_auth.dart' as fb;
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../firebase/system_db.dart';
+import '../notifications/notification_service.dart';
+import '../../features/alerts/data/firebase_alert_repository.dart';
 import '../constants/app_constants.dart';
 import 'dio_client.dart';
 import '../../features/alerts/data/http_alert_repository.dart';
@@ -27,8 +33,31 @@ class ServerConfigService {
   CameraRepository get cameraRepository =>
       _isDemoMode ? MockCameraRepository() : HttpCameraRepository();
 
-  AlertRepository get alertRepository =>
-      _isDemoMode ? MockAlertRepository() : HttpAlertRepository();
+  /// Firebase dùng được khi đã khởi tạo và người dùng đã đăng nhập tài khoản Firebase.
+  bool get firebaseReady =>
+      Firebase.apps.isNotEmpty && fb.FirebaseAuth.instance.currentUser != null;
+
+  AlertRepository get alertRepository {
+    if (_isDemoMode) return MockAlertRepository();
+    // v2: cảnh báo thời gian thực từ Firebase; dự phòng hỏi Server nếu chưa có Firebase
+    return firebaseReady ? FirebaseAlertRepository() : HttpAlertRepository();
+  }
+
+  /// Đăng nhập Server bằng mật khẩu -> token có thời hạn. Server đồng thời cấp quyền
+  /// cho tài khoản Firebase của app đọc dữ liệu hệ thống (cảnh báo, trạng thái node, danh bạ).
+  Future<void> _login(String url, String password) async {
+    DioClient().configure(baseUrl: url);
+    final res = await DioClient().dio.post('/api/login', data: {
+      'password': password,
+      if (firebaseReady) 'firebase_uid': fb.FirebaseAuth.instance.currentUser!.uid,
+    });
+    final token = (res.data as Map)['token']?.toString();
+    DioClient().configure(baseUrl: url, apiKey: token);
+    if (firebaseReady) {
+      SystemDb().start();
+      NotificationService().watchNode();
+    }
+  }
 
   /// Đọc cấu hình từ SharedPreferences theo tài khoản hiện tại
   Future<void> loadFromPrefs() async {
@@ -46,7 +75,13 @@ class ServerConfigService {
         '';
 
     if (!_isDemoMode && _serverUrl.isNotEmpty) {
-      DioClient().configure(baseUrl: _serverUrl, apiKey: _apiKey);
+      try {
+        await _login(_serverUrl, _apiKey);
+      } catch (e) {
+        debugPrint('[ServerConfig] Chưa đăng nhập được Server: $e');
+        DioClient().configure(baseUrl: _serverUrl);
+        if (firebaseReady) SystemDb().start();   // vẫn nhận cảnh báo qua Firebase
+      }
     }
   }
 
@@ -62,7 +97,8 @@ class ServerConfigService {
         : serverUrl.trim();
     final cleanKey = apiKey.trim();
 
-    DioClient().configure(baseUrl: cleanUrl, apiKey: cleanKey);
+    // Đăng nhập bằng mật khẩu Server (sai mật khẩu -> lỗi 401)
+    await _login(cleanUrl, cleanKey);
 
     // Gọi /cameras để xác nhận server đang hoạt động
     final cameras = await HttpCameraRepository().listCameras();
@@ -97,5 +133,8 @@ class ServerConfigService {
     await prefs.setBool(AppConstants.userKey(userId, AppConstants.keyDemoMode), true);
     await prefs.setBool(AppConstants.keyDemoMode, true);
     _isDemoMode = true;
+    await FirebaseAlertRepository().reset();
+    await NotificationService().stop();
+    await SystemDb().stop();
   }
 }
