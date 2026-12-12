@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Giám sát té ngã</title>
+<script src="config.js"></script>
+<style>
+:root{--bg:#f3f5f7;--card:#fff;--ink:#18222d;--muted:#5d6b78;--line:#e1e6eb;--teal:#0b7a75;--red:#c62828;--redbg:#fdecea;--amber:#b26a00;--amberbg:#fff4e0;--green:#2e7d32;--greenbg:#e8f5e9}
+@media (prefers-color-scheme:dark){:root{--bg:#11171d;--card:#1a232c;--ink:#e6edf3;--muted:#93a1ae;--line:#2a3640;--redbg:#3a1d1d;--amberbg:#3a2c14;--greenbg:#1c3320}}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:15px}
+header{display:flex;align-items:center;gap:12px;padding:12px 20px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header h1{font-size:17px;margin:0;flex:1}header .who{color:var(--muted);font-size:13px}
+button{font:inherit;border:0;border-radius:8px;padding:8px 14px;background:var(--teal);color:#fff;font-weight:600;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}button.danger{background:var(--red)}button:disabled{opacity:.5;cursor:default}
+input{font:inherit;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);width:100%}
+main{max-width:1280px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,2fr) minmax(300px,1fr)}
+@media (max-width:900px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.card h2{font-size:14px;margin:0 0 12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+#banner{display:none;margin:16px auto 0;max-width:1280px;padding:0 16px}
+#banner div{background:var(--red);color:#fff;border-radius:12px;padding:14px 18px;font-weight:700;display:flex;gap:12px;align-items:center}
+#banner span{flex:1}
+.cams{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.cam{position:relative;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:16/9}
+.cam img{width:100%;height:100%;object-fit:contain;display:block}
+.cam .tag{position:absolute;left:8px;top:8px;background:#000a;color:#fff;font-size:12px;padding:3px 8px;border-radius:6px}
+.stat{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line)}.stat:last-child{border:0}.stat b{font-weight:600}
+.pill{display:inline-block;padding:3px 10px;border-radius:999px;font-size:13px;font-weight:600}
+.ok{background:var(--greenbg);color:var(--green)}.bad{background:var(--redbg);color:var(--red)}.warn{background:var(--amberbg);color:var(--amber)}
+.alert{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+.alert.open{border-color:var(--red);background:var(--redbg)}
+.alert .top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.alert .top strong{flex:1}
+.alert ol{margin:8px 0;padding-left:18px;color:var(--muted);font-size:14px}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap}.thumbs img{width:150px;border-radius:6px;cursor:zoom-in}
+.muted{color:var(--muted);font-size:13px}.row{display:flex;gap:8px;margin-top:8px}
+#login{max-width:360px;margin:12vh auto;padding:24px}#login h1{font-size:20px;margin:0 0 4px}#login p{margin:0 0 16px}
+#err{color:var(--red);min-height:20px;font-size:14px;margin-top:8px}
+dialog{border:0;border-radius:12px;padding:0;max-width:92vw}dialog img{max-width:92vw;max-height:85vh;display:block}
+</style>
+</head>
+<body>
+<section id="login" class="card" hidden>
+  <h1>Giám sát té ngã</h1>
+  <p class="muted">Nhập mật khẩu Server để xem cảnh báo và camera.</p>
+  <form id="loginForm"><input id="pw" type="password" placeholder="Mật khẩu Server" autocomplete="current-password" required>
+  <div class="row"><button style="flex:1">Đăng nhập</button></div></form>
+  <div id="err"></div>
+</section>
+
+<div id="app" hidden>
+  <header><h1>🛡️ Giám sát té ngã</h1><span class="who" id="mode"></span><button class="ghost" id="logout">Đăng xuất</button></header>
+  <div id="banner"><div><span id="bannerText"></span><button class="ghost" style="color:#fff;border-color:#fff8" onclick="scrollToAlerts()">Xem</button></div></div>
+  <main>
+    <div style="display:grid;gap:16px;align-content:start">
+      <section class="card"><h2>Camera trực tiếp <span class="muted" id="people"></span></h2><div class="cams" id="cams"><p class="muted">Đang tải camera…</p></div></section>
+      <section class="card" id="alertsCard"><h2>Cảnh báo té ngã</h2><div id="alerts"><p class="muted">Chưa có cảnh báo.</p></div></section>
+    </div>
+    <div style="display:grid;gap:16px;align-content:start">
+      <section class="card"><h2>Node cảm biến</h2><div id="node"><p class="muted">Đang tải…</p></div></section>
+      <section class="card"><h2>Danh bạ khẩn cấp</h2>
+        <p class="muted" style="margin-top:0">Tối đa 3 số, mỗi số từ 9 chữ số. Node gọi số đầu tiên và nhắn SMS cho tất cả.</p>
+        <input id="c0" inputmode="tel" placeholder="Số 1 (được gọi)"><input id="c1" inputmode="tel" placeholder="Số 2" style="margin-top:6px"><input id="c2" inputmode="tel" placeholder="Số 3" style="margin-top:6px">
+        <div class="row"><button id="saveContacts">Lưu danh bạ</button></div><div class="muted" id="contactsMsg"></div>
+      </section>
+      <section class="card"><h2>Quản trị</h2>
+        <input id="adminCode" type="password" placeholder="Mã quản trị">
+        <div class="row"><button class="ghost" id="testFall">Giả lập té ngã</button><button class="ghost" id="testPush">Gửi thông báo thử</button></div>
+        <div class="muted" id="adminMsg"></div>
+      </section>
+    </div>
+  </main>
+</div>
+<dialog id="zoom" onclick="this.close()"><img id="zoomImg" alt=""></dialog>
+
+<script>
+"use strict";
+const API = (window.API_BASE || "").replace(/\/$/, "");
+const $ = id => document.getElementById(id);
+const S = { token: sessionStorage.getItem("token"), alerts: {}, node: {}, link: {}, contacts: [], seen: new Set(JSON.parse(localStorage.getItem("seen") || "[]")), live: false, first: true };
+
+// ---------------- tien ich ----------------
+async function api(path, opt = {}) {
+  const r = await fetch(API + path, { ...opt, headers: { "Content-Type": "application/json", ...(S.token ? { Authorization: "Bearer " + S.token } : {}), ...(opt.headers || {}) } });
+  if (r.status === 401 && path !== "/api/login") { logout(); throw new Error("Phiên đăng nhập hết hạn"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || "HTTP " + r.status);
+  return data;
+}
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); kids.flat().forEach(k => e.append(k)); return e; };
+const fmtTime = ms => ms ? new Date(ms).toLocaleString("vi-VN") : "—";
+const ago = ms => { const s = Math.round((Date.now() - ms) / 1000); return s < 60 ? s + " giây trước" : s < 3600 ? Math.round(s / 60) + " phút trước" : fmtTime(ms); };
+
+// ---------------- dang nhap ----------------
+$("loginForm").onsubmit = async e => {
+  e.preventDefault(); $("err").textContent = "";
+  try {
+    const d = await api("/api/login", { method: "POST", body: JSON.stringify({ password: $("pw").value }) });
+    S.token = d.token; sessionStorage.setItem("token", d.token);
+    if (d.firebase_token) sessionStorage.setItem("fbToken", d.firebase_token);
+    start();
+  } catch (x) { $("err").textContent = x.message === "Failed to fetch" ? "Không kết nối được Server (" + (API || location.origin) + ")" : x.message; }
+};
+function logout() { sessionStorage.clear(); location.reload(); }
+$("logout").onclick = logout;
+
+async function boot() {
+  try {
+    const h = await fetch(API + "/health").then(r => r.json());
+    if (!h.auth.password && !S.token) { S.token = ""; return start(); }
+  } catch { /* server chua chay: van hien form */ }
+  if (S.token) start(); else $("login").hidden = false;
+}
+
+async function start() {
+  $("login").hidden = true; $("app").hidden = false;
+  loadCameras(); setInterval(loadPeople, 3000);
+  const fbToken = sessionStorage.getItem("fbToken");
+  if (window.FIREBASE_CONFIG && fbToken && await startFirebase(fbToken)) {
+    S.live = true; $("mode").textContent = "Thời gian thực (Firebase)";
+  } else {
+    $("mode").textContent = "Cập nhật mỗi 3 giây (Server)";
+    poll(); setInterval(poll, 3000);
+  }
+  setInterval(renderNode, 1000);
+}
+
+// ---------------- Firebase (kenh thoi gian thuc) ----------------
+function loadScript(src) { return new Promise((ok, no) => document.head.append(el("script", { src, onload: ok, onerror: no }))); }
+async function startFirebase(token) {
+  try {
+    const v = "10.12.2";
+    await loadScript(`https://www.gstatic.com/firebasejs/${v}/firebase-app-compat.js`);
+    await loadScript(`https://www.gstatic.com/firebasejs/${v}/firebase-auth-compat.js`);
+    await loadScript(`https://www.gstatic.com/firebasejs/${v}/firebase-database-compat.js`);
+    firebase.initializeApp(window.FIREBASE_CONFIG);
+    await firebase.auth().signInWithCustomToken(token);
+    const db = firebase.database();
+    db.ref("system/alerts").orderByChild("created").limitToLast(50).on("value", s => { S.alerts = s.val() || {}; renderAlerts(); });
+    db.ref("system/node/status").on("value", s => { S.node = s.val() || {}; renderNode(); });
+    db.ref("system/node/link").on("value", s => { S.link = s.val() || {}; renderNode(); });
+    db.ref("system/contacts").on("value", s => { S.contacts = (s.val() || {}).numbers || []; fillContacts(); });
+    return true;
+  } catch (e) { console.warn("Firebase:", e); return false; }
+}
+
+// ---------------- du phong: hoi Server ----------------
+async function poll() {
+  try {
+    const [alerts, node, contacts] = await Promise.all([api("/api/alerts?limit=50"), api("/api/node"), api("/api/contacts")]);
+    S.alerts = Object.fromEntries(alerts.map(a => [a.id, a]));
+    S.node = { ...node.status, ts: node.last_seen, period_s: 5, via: "server", net: "wifi" };
+    S.link = { state: node.online ? "online" : "offline", ts: node.last_seen };
+    S.contacts = contacts.numbers || [];
+    renderAlerts(); renderNode(); fillContacts();
+  } catch (e) { console.warn(e); }
+}
+
+// ---------------- node ----------------
+function renderNode() {
+  const n = S.node || {}, box = $("node");
+  if (!n.ts) { box.replaceChildren(el("p", { className: "muted", textContent: "Node chưa gửi dữ liệu lần nào." })); return; }
+  // Mat ket noi khi het 2 chu ky gui + 15 giay ma khong co ban tin moi
+  const period = (n.period_s || 10) * 1000, age = Date.now() - n.ts;
+  const online = age < 2 * period + 15000;
+  const route = n.via === "server" ? "Wi-Fi → Server" : n.net === "4g" ? "4G → Firebase" : "Wi-Fi → Firebase";
+  const bat = typeof n.battery === "number" ? n.battery : null;
+  const rows = [
+    ["Trạng thái", el("span", { className: "pill " + (online ? "ok" : "bad"), textContent: online ? "Đang kết nối" : "MẤT KẾT NỐI" })],
+    ["Đường gửi", online ? route : "—"],
+    ["Pin", bat === null ? "đang đo" : el("span", { className: "pill " + (bat <= 20 ? "bad" : bat <= 40 ? "warn" : "ok"), textContent: bat + " %" })],
+    ["Sóng", n.rssi ? n.rssi + " dBm" : "—"],
+    ["Bản tin gần nhất", ago(n.ts)],
+    ["Server ↔ node", S.link.state === "offline" ? el("span", { className: "pill warn", textContent: "Server không thấy node" }) : S.link.state === "online" ? "Bình thường" : "—"],
+  ];
+  box.replaceChildren(...rows.map(([k, v]) => el("div", { className: "stat" }, el("span", { textContent: k }), el("b", {}, v))));
+}
+
+// ---------------- canh bao ----------------
+const STAGES = { fall: "Phát hiện té ngã", still: "Bất động sau té (10 giây)", status: "Tình trạng sau 30 giây" };
+function renderAlerts() {
+  const list = Object.entries(S.alerts).map(([id, a]) => ({ ...a, id })).sort((a, b) => (b.created || 0) - (a.created || 0));
+  const sig = JSON.stringify(list);
+  if (sig === S.alertsSig) return;            // khong doi -> khong ve lai (giu nut dang bam)
+  S.alertsSig = sig;
+  const box = $("alerts");
+  if (!list.length) { box.replaceChildren(el("p", { className: "muted", textContent: "Chưa có cảnh báo." })); return; }
+  const open = list.filter(a => !a.acknowledged);
+  $("banner").style.display = open.length ? "block" : "none";
+  if (open.length) $("bannerText").textContent = `⚠️ ${open.length} cảnh báo té ngã chưa xử lý — gần nhất ${ago(open[0].created)}`;
+  for (const a of open) if (!S.seen.has(a.id)) { S.seen.add(a.id); if (!S.first) notify(a); }
+  localStorage.setItem("seen", JSON.stringify([...S.seen].slice(-200)));
+  S.first = false;
+
+  box.replaceChildren(...list.map(a => {
+    const kind = a.kind === "still" ? el("span", { className: "pill bad", textContent: "Bất động" }) : el("span", { className: "pill warn", textContent: "Còn cử động" });
+    const impact = a.impact === "strong" ? "Va đập mạnh" : a.impact === "light" ? "Va đập nhẹ" : "";
+    const via = { server: "qua Server", wifi: "node → Firebase (Wi-Fi)", "4g": "node → Firebase (4G)", test: "giả lập" }[a.via] || "";
+    const tl = Object.entries(a.timeline || {}).sort((x, y) => (x[1].ts || 0) - (y[1].ts || 0))
+      .map(([k, t]) => el("li", { textContent: `${new Date(t.ts).toLocaleTimeString("vi-VN")} — ${STAGES[k] || k}${k === "status" ? (t.standing ? ": đã đứng dậy" : ": CHƯA đứng dậy") : ""}` }));
+    const thumbs = (a.images || []).map(im => {
+      const src = `${API}/alerts/${encodeURIComponent(im.file)}?token=${encodeURIComponent(S.token || "")}`;
+      return el("img", { src, alt: im.camName || "", title: im.camName || "", loading: "lazy", onclick: () => { $("zoomImg").src = src; $("zoom").showModal(); } });
+    });
+    const state = a.acknowledged ? el("span", { className: "pill ok", textContent: a.falseAlarm ? "Báo nhầm" : "Đã xử lý" }) : null;
+    const actions = a.acknowledged ? [] : [
+      el("button", { textContent: "Đã xử lý", onclick: () => ack(a.id, false) }),
+      el("button", { className: "ghost", textContent: "Báo nhầm", onclick: () => ack(a.id, true) }),
+    ];
+    return el("div", { className: "alert" + (a.acknowledged ? "" : " open") },
+      el("div", { className: "top" }, el("strong", { textContent: "Té ngã lúc " + fmtTime(a.created) }), kind, state || ""),
+      el("div", { className: "muted", textContent: [impact, a.persons != null ? `${a.persons} người trong khung hình` : "", via].filter(Boolean).join(" · ") }),
+      el("ol", {}, tl), thumbs.length ? el("div", { className: "thumbs" }, thumbs) : el("div", { className: "muted", textContent: a.via === "server" || a.via === "test" ? "Không chụp được ảnh camera." : "Không có ảnh (node gửi thẳng Firebase, không qua Server)." }),
+      actions.length ? el("div", { className: "row" }, actions) : "");
+  }));
+}
+async function ack(id, falseAlarm) {
+  try { await api(`/api/alerts/${encodeURIComponent(id)}/ack`, { method: "POST", body: JSON.stringify({ by: "web", falseAlarm }) }); }
+  catch { if (S.live) await firebase.database().ref("system/alerts/" + id).update({ acknowledged: true, acknowledgedBy: "web", acknowledgedAt: Date.now(), falseAlarm }); }
+  if (!S.live) poll();
+}
+function scrollToAlerts() { $("alertsCard").scrollIntoView({ behavior: "smooth" }); }
+function notify(a) {
+  try { const c = new AudioContext(), o = c.createOscillator(); o.frequency.value = 880; o.connect(c.destination); o.start(); setTimeout(() => o.stop(), 700); } catch {}
+  if ("Notification" in window && Notification.permission === "granted") new Notification("⚠️ PHÁT HIỆN TÉ NGÃ", { body: "Lúc " + fmtTime(a.created), requireInteraction: true });
+}
+if ("Notification" in window && Notification.permission === "default") document.addEventListener("click", () => Notification.requestPermission(), { once: true });
+
+// ---------------- camera ----------------
+async function loadCameras() {
+  try {
+    const cams = await api("/cameras");
+    if (!cams.length) { $("cams").replaceChildren(el("p", { className: "muted", textContent: "Server chưa có camera." })); return; }
+    const st = S.token ? (await api("/api/stream-token")).token : "";
+    $("cams").replaceChildren(...cams.map(c => el("div", { className: "cam" },
+      el("img", { alt: c.name, src: `${API}/video_feed?cam=${encodeURIComponent(c.id)}&st=${encodeURIComponent(st)}`, onerror: e => setTimeout(loadCameras, 5000) }),
+      el("span", { className: "tag", textContent: `${c.name} · ${c.online ? c.person_count + " người" : "mất hình"}` }))));
+  } catch (e) { $("cams").replaceChildren(el("p", { className: "muted", textContent: "Không tải được camera: " + e.message })); }
+}
+async function loadPeople() {
+  try { const g = await api("/global"); $("people").textContent = `· ${g.unique_count} người`; } catch {}
+}
+
+// ---------------- danh ba ----------------
+function fillContacts() { [0, 1, 2].forEach(i => { if (document.activeElement !== $("c" + i)) $("c" + i).value = S.contacts[i] || ""; }); }
+$("saveContacts").onclick = async () => {
+  const numbers = [0, 1, 2].map(i => $("c" + i).value.replace(/[^\d+]/g, "")).filter(Boolean);
+  try { const d = await api("/api/contacts", { method: "POST", body: JSON.stringify({ numbers, by: "web" }) }); S.contacts = d.numbers; fillContacts(); $("contactsMsg").textContent = "Đã lưu. Node sẽ nhận trong vài giây."; }
+  catch (e) { $("contactsMsg").textContent = e.message; }
+};
+
+// ---------------- quan tri ----------------
+async function admin(path, body) {
+  try { await api(path, { method: "POST", body: JSON.stringify(body || {}), headers: { "X-Admin-Code": $("adminCode").value } }); $("adminMsg").textContent = "Đã gửi."; if (!S.live) poll(); }
+  catch (e) { $("adminMsg").textContent = e.message; }
+}
+$("testFall").onclick = () => admin("/api/test/fall", { kind: "moving", impact: "strong" });
+$("testPush").onclick = () => admin("/api/notify/test");
+
+boot();
+</script>
+</body>
+</html>

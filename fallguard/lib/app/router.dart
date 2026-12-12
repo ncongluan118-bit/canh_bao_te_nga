@@ -9,8 +9,8 @@ import '../features/alerts/presentation/alerts_screen.dart';
 import '../features/alerts/presentation/fall_alert_screen.dart';
 import '../features/auth/data/auth_service.dart';
 import '../features/settings/presentation/settings_screen.dart';
-import '../features/iot/presentation/iot_screen.dart';
 import '../features/assistant/presentation/assistant_screen.dart';
+import '../features/contacts/presentation/contacts_screen.dart';
 import 'theme.dart';
 
 class AppRoutes {
@@ -20,11 +20,11 @@ class AppRoutes {
   static const connection = '/connection';
   static const home = '/home';
   static const camera = '/camera';
-  static const iot = '/iot';
   static const assistant = '/assistant';
   static const alerts = '/alerts';
   static const fallAlert = '/fall-alert';
   static const settings = '/settings';
+  static const contacts = '/contacts';
 }
 
 GoRouter createAppRouter({String initialLocation = AppRoutes.splash}) {
@@ -62,6 +62,10 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.splash}) {
       path: AppRoutes.settings,
       builder: (_, __) => const SettingsScreen(),
     ),
+    GoRoute(
+      path: AppRoutes.contacts,
+      builder: (_, __) => const ContactsScreen(),
+    ),
     StatefulShellRoute.indexedStack(
       builder: (context, state, navigationShell) {
         return _MainNavigationShell(navigationShell: navigationShell);
@@ -77,12 +81,6 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.splash}) {
           GoRoute(
             path: AppRoutes.camera,
             builder: (_, __) => const CameraScreen(),
-          ),
-        ]),
-        StatefulShellBranch(routes: [
-          GoRoute(
-            path: AppRoutes.iot,
-            builder: (_, __) => const IotScreen(),
           ),
         ]),
         StatefulShellBranch(routes: [
@@ -131,11 +129,6 @@ class _MainNavigationShell extends StatelessWidget {
             icon: Icon(Icons.videocam_outlined),
             selectedIcon: Icon(Icons.videocam, color: AppColors.teal),
             label: 'Camera',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.lightbulb_outline_rounded),
-            selectedIcon: Icon(Icons.lightbulb_rounded, color: AppColors.teal),
-            label: 'Thiết bị',
           ),
           NavigationDestination(
             icon: Icon(Icons.forum_outlined),

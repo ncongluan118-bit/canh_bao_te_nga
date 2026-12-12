@@ -3,8 +3,6 @@ import 'package:canh_bao_te_nga/core/utils/posture_mapper.dart';
 import 'package:canh_bao_te_nga/features/dashboard/domain/models/status_model.dart';
 import 'package:canh_bao_te_nga/features/alerts/domain/models/alert_model.dart';
 import 'package:canh_bao_te_nga/features/alerts/data/mock_alert_repository.dart';
-import 'package:canh_bao_te_nga/features/iot/data/mock_iot_repository.dart';
-import 'package:canh_bao_te_nga/features/iot/domain/models/iot_state_model.dart';
 import 'package:canh_bao_te_nga/features/onboarding/presentation/qr_scanner_dialog.dart';
 
 void main() {
@@ -117,20 +115,5 @@ void main() {
       expect(alertsBackA.length, 1);
     });
 
-    test('Phân vùng độc lập điều khiển IoT giữa các tài khoản khác nhau', () async {
-      final iotRepo = MockIotRepository();
-
-      // Tài khoản 1 bật đèn phòng tắm
-      iotRepo.resetForUser('user_1');
-      await iotRepo.send(IotTarget.bathroomLight, 'on');
-
-      // Tài khoản 2 đăng nhập -> trạng thái đèn ban đầu là tắt (độc lập hoàn toàn)
-      iotRepo.resetForUser('user_2');
-      // Chờ stream cập nhật
-      await Future.delayed(const Duration(milliseconds: 50));
-
-      // Quay lại tài khoản 1
-      iotRepo.resetForUser('user_1');
-    });
   });
 }

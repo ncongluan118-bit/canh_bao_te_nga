@@ -363,22 +363,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
           _buildSectionTitle('DANH BẠ KHẨN CẤP (TỐI ĐA 3 NGƯỜI)'),
           Card(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const CircleAvatar(child: Text('1')),
-                  title: const Text('Nguyễn Văn A (Con trai)'),
-                  subtitle: const Text('0901234567'),
-                  trailing: const Icon(Icons.phone_rounded, color: AppColors.safe),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const CircleAvatar(child: Text('2')),
-                  title: const Text('Trần Thị B (Bác sĩ gia đình)'),
-                  subtitle: const Text('0912345678'),
-                  trailing: const Icon(Icons.phone_rounded, color: AppColors.safe),
-                ),
-              ],
+            child: ListTile(
+              leading: const Icon(Icons.contact_phone_rounded, color: AppColors.danger),
+              title: const Text('Danh bạ khẩn cấp'),
+              subtitle: const Text('Tối đa 3 số — node gọi số đầu và nhắn SMS cho tất cả', style: TextStyle(fontSize: 12)),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => context.push(AppRoutes.contacts),
             ),
           ),
 

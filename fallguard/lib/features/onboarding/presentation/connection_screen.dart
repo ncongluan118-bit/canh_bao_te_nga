@@ -215,7 +215,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'Nhập thông tin cụm camera và IoT tại nhà',
+                  'Nhập thông tin máy chủ AI và camera tại nhà',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white70, fontSize: 13),
                 ),
@@ -271,10 +271,11 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
                   style: const TextStyle(color: Colors.white),
                   obscureText: true,
                   decoration: const InputDecoration(
-                    labelText: 'API Key (Tùy chọn)',
+                    labelText: 'Mật khẩu Server',
                     prefixIcon: Icon(Icons.key_rounded, color: AppColors.cyan),
                     fillColor: Color(0xFF142738),
                   ),
+                  validator: (v) => (v == null || v.isEmpty) ? 'Nhập mật khẩu Server (SERVER_PASSWORD)' : null,
                 ),
                 const SizedBox(height: 18),
 

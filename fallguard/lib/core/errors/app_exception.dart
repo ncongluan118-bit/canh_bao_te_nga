@@ -31,7 +31,3 @@ class ConfigException extends AppException {
 class FirebaseAppException extends AppException {
   const FirebaseAppException(super.message);
 }
-
-class IotTimeoutException extends AppException {
-  const IotTimeoutException([super.message = 'Thiết bị không phản hồi lệnh trong thời gian cho phép (8 giây).']);
-}

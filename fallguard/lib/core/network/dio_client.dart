@@ -10,10 +10,17 @@ class DioClient {
 
   Dio? _dio;
   String? _baseUrl;
-  String? _apiKey;
+  String? _apiKey;   // token đăng nhập do Server cấp (POST /api/login)
 
   String? get baseUrl => _baseUrl;
   String? get apiKey => _apiKey;
+
+  /// Gắn token vào URL cho ảnh / luồng camera (không gửi được header).
+  String withToken(String url) {
+    final t = _apiKey;
+    if (t == null || t.isEmpty || url.isEmpty) return url;
+    return '$url${url.contains('?') ? '&' : '?'}token=${Uri.encodeQueryComponent(t)}';
+  }
   bool get isConfigured => _dio != null && _baseUrl != null && _baseUrl!.isNotEmpty;
 
   Dio configure({required String baseUrl, String? apiKey}) {
@@ -37,10 +44,7 @@ class DioClient {
         sendTimeout: const Duration(seconds: 4),
         headers: {
           'Accept': 'application/json',
-          if (_apiKey != null && _apiKey!.isNotEmpty) ...{
-            'X-API-Key': _apiKey!,
-            'X-Admin-Token': _apiKey!,
-          },
+          if (_apiKey != null && _apiKey!.isNotEmpty) 'Authorization': 'Bearer $_apiKey',
         },
       ),
     );

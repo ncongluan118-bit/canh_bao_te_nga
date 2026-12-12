@@ -1,5 +1,6 @@
 {
   "routes": [
+    { "src": "/config.js", "dest": "/web/config.js" },
     { "handle": "filesystem" },
     { "src": "/(.*)", "dest": "/web/index.html" }
   ]

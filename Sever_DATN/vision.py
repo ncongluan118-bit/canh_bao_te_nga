@@ -1,12 +1,15 @@
-import os, time, json, math, hmac, queue, uuid, threading, functools
+"""Khoi Camera: doc RTSP, YOLO-Pose + ByteTrack de NHAN DIEN va DEM NGUOI, Re-ID giua cac camera.
+
+Theo thiet ke v2: camera KHONG quyet dinh canh bao te nga (viec do do node ESP32-C3 lam).
+Server chi dung module nay de: phat video MJPEG, dem nguoi, chup anh tai thoi diem node bao te.
+"""
+import os, time, json, math, queue, uuid, threading
 from collections import deque
 from datetime import datetime
 from urllib.parse import quote, unquote, urlparse
 
 import cv2
 import numpy as np
-from flask import Flask, Response, request, jsonify, send_from_directory, abort
-from flask_cors import CORS
 from ultralytics import YOLO
 
 MODEL_PATH = os.environ.get("MODEL_PATH", "yolo26n-pose.pt")   # yolo26n/s/m/l/x-pose.pt
@@ -16,19 +19,10 @@ IOU_THRES = 0.5
 TARGET_FPS = 15                          
 RESIZE_TO = (960, 540)                   
 
-# Nguong phat hien te nga
-FALL_ASPECT_RATIO   = 1.35   # bbox.width / bbox.height >= nguong -> nam ngang
-FALL_ANGLE_DEG       = 55     # goc than (vai-hong) so voi phuong thang dung >= nguong -> nam
-FALL_CONFIRM_FRAMES  = 6     # so frame lien tiep thoa dieu kien moi bao "TE NGA" (chong bao gia)
-FALL_RECOVER_FRAMES  = 20     # so frame lien tiep KHONG thoa dieu kien moi go trang thai
 TRACK_TIMEOUT_SEC    = 5.0    # qua thoi gian nay khong thay ID -> xoa khoi bo nho
 
 
 RTSP_CONNECT_TIMEOUT_SEC = int(os.environ.get("RTSP_CONNECT_TIMEOUT_SEC", "6"))
-ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")   # neu dat: them/sua/xoa camera phai gui kem ma nay
-VEL_WINDOW_SEC = 0.8      # cua so do van toc roi (giay)
-FAST_LOOKBACK_SEC = 3.0   # roi nhanh trong vong N giay truoc khi nam
-STILL_MOVE_RATIO = 0.35   # dich chuyen > 35% chieu cao nguoi = coi la dang di chuyen
 PTZ_DEFAULT_SPEED = 0.5
 MAX_DIGITAL_ZOOM = 4.0
 ZOOM_STEP = 0.2
@@ -36,11 +30,7 @@ ENCODE_PARAMS = [int(cv2.IMWRITE_JPEG_QUALITY), 78]
 FRAME_INTERVAL = 1.0 / TARGET_FPS
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-WEB_DIR = os.path.join(BASE_DIR, "web") if os.path.isdir(os.path.join(BASE_DIR, "web")) else BASE_DIR
-ALERT_DIR = os.path.join(BASE_DIR, "alerts")
-ALERTS_LOG = os.path.join(ALERT_DIR, "alerts.json")
-CAMERAS_FILE = os.path.join(BASE_DIR, "cameras.json")
-os.makedirs(ALERT_DIR, exist_ok=True)
+CAMERAS_FILE = os.environ.get("CAMERAS_FILE") or os.path.join(BASE_DIR, "cameras.json")
 
 os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = (
     "rtsp_transport;tcp"
@@ -48,8 +38,6 @@ os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = (
     "|fflags;nobuffer"
 )
 
-app = Flask(__name__, static_folder=None)
-CORS(app)
 
 
 # =====================================================================
@@ -141,69 +129,17 @@ def _midpoint_if_visible(a, b):
     return None
 
 
-def _evaluate_fall(cam, track_id, bbox, keypoints):
-    """Tra ve (is_fallen, newly_triggered, aspect, angle, info).
-    Nam (tu the) + roi nhanh (van toc hong/dau) + nam bat dong X giay -> moi bao."""
+def _geometry(bbox, keypoints):
+    """Ti le khung (rong/cao) va goc than so voi phuong thang dung — chi de hien thi tu the."""
     x1, y1, x2, y2 = bbox
-    w, h = max(x2 - x1, 1), max(y2 - y1, 1)
-    aspect = w / h
-    angle = hip_y = head_y = None
+    aspect = max(x2 - x1, 1) / max(y2 - y1, 1)
+    angle = None
     if keypoints is not None:
         sh = _midpoint_if_visible(keypoints[5], keypoints[6])
         hp = _midpoint_if_visible(keypoints[11], keypoints[12])
         if sh and hp:
             angle = _angle_from_vertical(sh, hp)
-        if hp:
-            hip_y = hp[1]
-        hv = [k[1] for k in keypoints[:5] if k[2] >= KP_CONF_MIN]
-        if hv:
-            head_y = sum(hv) / len(hv)
-    hip_y = (y1 + y2) / 2 if hip_y is None else hip_y
-    head_y = y1 if head_y is None else head_y
-    cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
-    lying = (aspect >= FALL_ASPECT_RATIO) or (angle is not None and angle >= FALL_ANGLE_DEG)
-    now = time.time()
-    with cam.track_lock:
-        st = cam.tracks.setdefault(track_id, {
-            "lying": 0, "rec": 0, "fallen": False, "pending": False, "fast": False, "fast_t": -1e9,
-            "hist": deque(maxlen=40), "ref_h": h, "anchor": (cx, cy), "still_since": now})
-        st["last_seen"] = now
-        if not lying:                                   # chieu cao tham chieu luc dung (de chuan hoa van toc)
-            st["ref_h"] = max(h, st["ref_h"] * 0.995)
-        ref = max(st["ref_h"], 1.0)
-        hist = st["hist"]
-        hist.append((now, hip_y, head_y))
-        vel = 0.0                                       # van toc roi (chieu cao nguoi / giay), duong = di xuong
-        old = next((p for p in hist if now - p[0] <= VEL_WINDOW_SEC), None)
-        if old is not None and now - old[0] >= 0.3:
-            vel = max(hip_y - old[1], head_y - old[2]) / ref / (now - old[0])
-        if vel >= CFG["vel_thresh"]:
-            st["fast_t"] = now
-        if lying:
-            st["lying"] += 1
-            st["rec"] = 0
-        else:
-            st["rec"] += 1
-            st["lying"] = 0
-        newly, left = False, None
-        if st["rec"] >= FALL_RECOVER_FRAMES:            # dung day -> huy nghi ngo / go trang thai te nga
-            st["fallen"] = st["pending"] = False
-        elif not st["fallen"]:
-            if not st["pending"] and st["lying"] >= FALL_CONFIRM_FRAMES:
-                st.update(pending=True, fast=(now - st["fast_t"]) <= FAST_LOOKBACK_SEC,
-                          anchor=(cx, cy), still_since=now)
-            if st["pending"]:
-                if math.hypot(cx - st["anchor"][0], cy - st["anchor"][1]) / ref > STILL_MOVE_RATIO:
-                    st["anchor"], st["still_since"] = (cx, cy), now     # dang di chuyen -> dem lai
-                need = CFG["still_sec"] if st["fast"] else CFG["long_lying_sec"]
-                if need > 0:
-                    left = max(0.0, need - (now - st["still_since"]))
-                    if left <= 0:
-                        st["fallen"], newly = True, True
-        suspect = st["pending"] and st["fast"] and not st["fallen"]
-        return st["fallen"], newly, round(aspect, 2), (round(angle, 1) if angle is not None else None), {
-            "suspect": suspect, "slow": st["pending"] and not st["fast"] and not st["fallen"],
-            "left": round(left, 1) if (left is not None and suspect) else None, "vel": round(vel, 2)}
+    return round(aspect, 2), (round(angle, 1) if angle is not None else None)
 
 
 def _purge_stale_tracks(cam):
@@ -219,8 +155,8 @@ def _classify_posture(is_fallen: bool, aspect: float, angle, bbox, keypoints):
     """Phan loai dang nguoi de hien thi chi tiet tren web.
     is_fallen: ket qua da qua debounce (dung de bao dong, giu nguyen).
     Ham nay chi phuc vu HIEN THI, khong anh huong logic canh bao."""
-    if is_fallen:
-        return "Nam / Te nga"
+    if aspect >= 1.35 or (angle is not None and angle >= 55):
+        return "Nam"
 
     if angle is not None and angle >= 35:
         return "Cui / Nghieng nguoi"
@@ -245,44 +181,6 @@ def _classify_posture(is_fallen: bool, aspect: float, angle, bbox, keypoints):
 
 
 
-
-
-_alerts_lock = threading.Lock()
-_alerts: deque = deque(maxlen=300)
-
-
-def _load_alerts():
-    global _alerts
-    if os.path.exists(ALERTS_LOG):
-        try:
-            with open(ALERTS_LOG, "r", encoding="utf-8") as f:
-                _alerts = deque(json.load(f), maxlen=300)
-        except Exception as e:
-            print(f"[ALERTS] Khong doc duoc log cu: {e}")
-
-
-def _save_alerts():
-    try:
-        with open(ALERTS_LOG, "w", encoding="utf-8") as f:
-            json.dump(list(_alerts), f, ensure_ascii=False, indent=2)
-    except Exception as e:
-        print(f"[ALERTS] Khong ghi duoc log: {e}")
-
-
-_load_alerts()
-
-
-def _record_alert(cam, track_id, frame_bgr):
-    ts = datetime.now()
-    filename = f"fall_{cam.id}_id{track_id}_{ts.strftime('%Y%m%d_%H%M%S')}.jpg"
-    cv2.imwrite(os.path.join(ALERT_DIR, filename), frame_bgr, [cv2.IMWRITE_JPEG_QUALITY, 90])
-    entry = {"id": int(track_id), "cam": cam.id, "cam_name": cam.cfg["name"],
-             "time": ts.strftime("%Y-%m-%d %H:%M:%S"), "filename": filename}
-    with _alerts_lock:
-        _alerts.appendleft(entry)
-        _save_alerts()
-    print(f"[ALERT] TE NGA — {cam.cfg['name']} ID {track_id} luc {entry['time']}")
-    return entry
 
 
 def apply_zoom(img, zoom):
@@ -365,21 +263,19 @@ def _run_yolo_track(cam, img):
                 kp = [(float(kpts_xy[i][j][0]), float(kpts_xy[i][j][1]), float(conf_arr[j]))
                       for j in range(n)]
 
-            is_fallen, newly, aspect, angle, info = _evaluate_fall(cam, tid, bbox, kp)
-            posture = ("Nghi te nga" if info["suspect"] else "Nam (cham)" if info["slow"]
-                       else _classify_posture(is_fallen, aspect, angle, bbox, kp))
+            aspect, angle = _geometry(bbox, kp)
+            posture = _classify_posture(False, aspect, angle, bbox, kp)
 
             persons.append({
                 "id": tid,
                 "bbox": list(bbox),
                 "keypoints": kp,
-                "fallen": is_fallen,
+                "fallen": False,                 # camera khong quyet dinh te nga (v2)
                 "posture": posture,
                 "aspect": aspect,
                 "angle": angle,
                 "det_conf": round(float(confs[i]), 2) if confs is not None else None,
-                "suspect": info["suspect"], "suspect_left": info["left"], "vel": info["vel"],
-                "gid": None, "newly": newly,
+                "gid": None,
             })
 
         _finalize(cam, persons, img)
@@ -393,11 +289,9 @@ def _run_yolo_track(cam, img):
 # =====================================================================
 # CAI DAT THUAT TOAN — chinh tren web, luu settings.json
 # =====================================================================
-SETTINGS_FILE = os.path.join(BASE_DIR, "settings.json")
-CFG = {"still_sec": 5.0, "long_lying_sec": 60.0, "vel_thresh": 0.9, "reid_thresh": 0.30,
-       "max_gap_sec": 30.0, "global_on": True}
-_LIM = {"still_sec": (1, 300), "long_lying_sec": (0, 3600), "vel_thresh": (0.1, 5),
-        "reid_thresh": (0.05, 1), "max_gap_sec": (1, 600)}
+SETTINGS_FILE = os.environ.get("SETTINGS_FILE") or os.path.join(BASE_DIR, "settings.json")
+CFG = {"reid_thresh": 0.30, "max_gap_sec": 30.0, "global_on": True}
+LIMITS = {"reid_thresh": (0.05, 1), "max_gap_sec": (1, 600)}
 try:
     with open(SETTINGS_FILE, encoding="utf-8") as _f:
         CFG.update({k: v for k, v in json.load(_f).items() if k in CFG})
@@ -565,14 +459,11 @@ gt = GlobalTracker()
 
 
 def _finalize(cam, persons, img):
-    """Sau khi nhan dien 1 frame: gan ID toan cuc, roi moi ghi canh bao (1 lan / nguoi)."""
+    """Sau khi nhan dien 1 frame: gan ID toan cuc (dem 1 nguoi du di qua nhieu camera)."""
     if CFG["global_on"]:
         for p in persons:
             p["emb"] = _embed(img, p, persons)
         gt.update(cam.id, persons, time.time())
-    for p in persons:
-        if p.pop("newly", False) and gt.claim_fall(p.get("gid") if CFG["global_on"] else None):
-            _record_alert(cam, p.get("gid") or p["id"], img.copy())
 
 
 # =====================================================================
@@ -593,6 +484,7 @@ class Camera:
         self.clients, self.clients_lock = [], threading.Lock()
         self.ptz, self.token, self.ptz_ok = None, None, False
         self.vx = self.vy = 0.0
+        self.last_jpeg = None                       # anh moi nhat (co ve khung) de chup luc node bao te
         self.ptz_ev = threading.Event()
         for fn in (self._load_model, self._onvif_connect, self._ptz_worker, self._loop):
             threading.Thread(target=fn, daemon=True, name=f"{self.id}-{fn.__name__}").start()
@@ -736,11 +628,14 @@ class Camera:
                 self.persons = persons
             fps = self.fps()
             if now - last_log >= 10:
-                print(f"[{c['name']}] FPS {fps} | Nguoi {len(persons)} | Te nga {sum(p['fallen'] for p in persons)}")
+                print(f"[{c['name']}] FPS {fps} | Nguoi {len(persons)}")
                 last_log = now
             ret, buf = cv2.imencode(".jpg", _draw_overlay(img, persons, fps), ENCODE_PARAMS)
             if ret:
-                self._broadcast(buf.tobytes())
+                jpeg = buf.tobytes()
+                with self.lock:
+                    self.last_jpeg = jpeg
+                self._broadcast(jpeg)
             n += 1
             if n % 30 == 0:
                 _purge_stale_tracks(self)
@@ -755,8 +650,13 @@ class Camera:
         return {"id": self.id, "name": self.cfg["name"], "online": bool(conn and age is not None and age < 3),
                 "model_ok": self.model_ok, "ptz_ok": self.ptz_ok, "zoom": zoom, "speed": speed, "fps": fps,
                 "frame_age_ms": round(age * 1000) if age else None, "person_count": len(persons),
-                "fall_count": sum(1 for p in persons if p["fallen"]),
-                "suspect_count": sum(1 for p in persons if p.get("suspect"))}, persons
+                "fall_count": 0, "suspect_count": 0}, persons
+
+    def snapshot(self):
+        """JPEG moi nhat (<= 3 giay) hoac None neu camera dang mat hinh."""
+        with self.lock:
+            fresh = self.last_frame_time and time.time() - self.last_frame_time < 3
+            return self.last_jpeg if fresh else None
 
     def public(self):
         d = {k: v for k, v in self.cfg.items() if k != "password"}
@@ -768,253 +668,24 @@ cams = {}
 cams_lock = threading.RLock()
 
 
-# =====================================================================
-# ROUTES
-# =====================================================================
-def get_cam():
-    cid = request.args.get("cam")
+def load_cameras():
+    """Nap camera tu cameras.json (hoac bien moi truong lan dau) va khoi dong luong xu ly."""
     with cams_lock:
-        cam = cams.get(cid) if cid else next(iter(cams.values()), None)
-    if cam is None:
-        abort(Response('{"error":"camera not found"}', 404, mimetype="application/json"))
-    return cam
-
-
-def admin(fn):
-    @functools.wraps(fn)
-    def wrapper(*a, **k):
-        if ADMIN_TOKEN and not hmac.compare_digest(request.headers.get("X-Admin-Token", ""), ADMIN_TOKEN):
-            return jsonify(error="Can ma quan tri (ADMIN_TOKEN) de chinh sua camera"), 401
-        return fn(*a, **k)
-    return wrapper
-
-
-@app.route("/")
-def index():
-    return send_from_directory(WEB_DIR, "index.html")
-
-
-@app.route("/config.js")
-def config_js():
-    return send_from_directory(WEB_DIR, "config.js")
-
-
-@app.route("/cameras")
-def cameras_list():
-    with cams_lock:
-        lst = list(cams.values())
-    return jsonify([{**c.public(), **c.summary()[0]} for c in lst])
-
-
-@app.route("/cameras", methods=["POST"])
-@admin
-def cameras_add():
-    try:
-        cfg = _norm(request.get_json(force=True) or {})
-    except (ValueError, TypeError):
-        return jsonify(error="Du lieu khong hop le"), 400
-    if not cfg["ip"]:
-        return jsonify(error="Thieu dia chi IP"), 400
-    with cams_lock:
-        cams[cfg["id"]] = Camera(cfg)
-        _save_cfgs()
-    return jsonify(id=cfg["id"]), 201
-
-
-@app.route("/cameras/<cid>", methods=["PUT"])
-@admin
-def cameras_edit(cid):
-    with cams_lock:
-        old = cams.get(cid)
-        if not old:
-            return jsonify(error="Khong tim thay camera"), 404
-        try:
-            cfg = _norm(request.get_json(force=True) or {}, old.cfg)
-        except (ValueError, TypeError):
-            return jsonify(error="Du lieu khong hop le"), 400
-        if not cfg["ip"]:
-            return jsonify(error="Thieu dia chi IP"), 400
-        old.stop()
-        cams[cid] = Camera(cfg)
-        _save_cfgs()
-    return jsonify(id=cid)
-
-
-@app.route("/cameras/<cid>", methods=["DELETE"])
-@admin
-def cameras_del(cid):
-    with cams_lock:
-        cam = cams.pop(cid, None)
-        if cam:
-            cam.stop()
+        for cfg in _load_cfgs():
+            cams[cfg["id"]] = Camera(cfg)
+        if cams and not os.path.exists(CAMERAS_FILE):
             _save_cfgs()
-    return jsonify(status="ok")
+    return cams
 
 
-def generate(cam):
-    q = queue.Queue(maxsize=3)
-    with cam.clients_lock:
-        cam.clients.append(q)
-    try:
-        while not cam.stop_ev.is_set():
-            try:
-                jpeg = q.get(timeout=1.0)
-            except queue.Empty:
-                continue
-            yield (b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpeg + b"\r\n")
-    finally:
-        with cam.clients_lock:
-            if q in cam.clients:
-                cam.clients.remove(q)
-
-
-@app.route("/video_feed")
-def video_feed():
-    resp = Response(generate(get_cam()), mimetype="multipart/x-mixed-replace; boundary=frame")
-    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-    resp.headers["Pragma"] = "no-cache"
-    resp.headers["X-Accel-Buffering"] = "no"
-    return resp
-
-
-@app.route("/status")
-def status():
-    s, persons = get_cam().summary()
-    s["persons"] = [{"id": p["id"], "bbox": p["bbox"], "fallen": p["fallen"], "posture": p.get("posture", "Khong ro"),
-                     "aspect_ratio": p["aspect"], "torso_angle": p["angle"], "det_conf": p["det_conf"],
-                     "keypoints": p["keypoints"], "gid": p.get("gid"), "suspect": p.get("suspect", False),
-                     "suspect_left": p.get("suspect_left"), "vel": p.get("vel", 0)} for p in persons]
-    return jsonify(s)
-
-
-@app.route("/reconnect")
-def reconnect():
-    cid = request.args.get("cam")
+def save_cameras():
     with cams_lock:
-        targets = [cams[cid]] if cid in cams else list(cams.values())
-    for c in targets:
-        c.reconnect()
-        if not c.ptz_ok:
-            threading.Thread(target=c._onvif_connect, daemon=True).start()
-    return jsonify(status="reconnecting")
+        _save_cfgs()
 
 
-@app.route("/joystick")
-def joystick():
-    cam = get_cam()
-    try:
-        x = max(-1.0, min(1.0, float(request.args.get("x", 0))))
-        y = max(-1.0, min(1.0, float(request.args.get("y", 0))))
-    except (TypeError, ValueError):
-        x = y = 0.0
-    cam.ptz_set(x * cam.speed, y * cam.speed)
-    return "", 204
-
-
-@app.route("/stop")
-def stop_ptz():
-    get_cam().ptz_set(0.0, 0.0)
-    return "", 204
-
-
-@app.route("/set_speed")
-def set_speed():
-    cam = get_cam()
-    try:
-        v = float(request.args.get("value", PTZ_DEFAULT_SPEED))
-    except (TypeError, ValueError):
-        v = PTZ_DEFAULT_SPEED
-    cam.speed = max(0.05, min(v, 1.0))
-    return jsonify({"speed": cam.speed})
-
-
-@app.route("/zoom_<action>")
-def zoom(action):
-    cam = get_cam()
-    if action not in ("in", "out", "reset"):
-        abort(404)
-    with cam.lock:
-        if action == "reset":
-            cam.zoom = 1.0
-        elif action == "in":
-            cam.zoom = min(round(cam.zoom + ZOOM_STEP, 2), MAX_DIGITAL_ZOOM)
-        else:
-            cam.zoom = max(round(cam.zoom - ZOOM_STEP, 2), 1.0)
-        z = cam.zoom
-    return jsonify({"zoom": z})
-
-
-@app.route("/alerts")
-def list_alerts():
-    cid = request.args.get("cam")
-    with _alerts_lock:
-        return jsonify([a for a in _alerts if not cid or a.get("cam") == cid])
-
-
-@app.route("/alerts/<path:filename>")
-def get_alert_image(filename):
-    return send_from_directory(ALERT_DIR, filename)
-
-
-@app.route("/alerts/<path:filename>/delete", methods=["DELETE"])
-def delete_alert(filename):
-    global _alerts
-    if os.path.basename(filename) != filename:
-        abort(400)
-    path = os.path.join(ALERT_DIR, filename)
-    if os.path.exists(path):
-        os.remove(path)
-    with _alerts_lock:
-        _alerts = deque([a for a in _alerts if a["filename"] != filename], maxlen=300)
-        _save_alerts()
-    return jsonify({"status": "ok"})
-
-
-@app.route("/global")
-def global_info():
-    if not CFG["global_on"]:
-        with cams_lock:
-            n = sum(c.summary()[0]["person_count"] for c in cams.values())
-        return jsonify(unique_count=n, people=[])
-    return jsonify(gt.snapshot())
-
-
-@app.route("/settings")
-def settings_get():
-    return jsonify(CFG)
-
-
-@app.route("/settings", methods=["POST"])
-@admin
-def settings_set():
-    d = request.get_json(force=True, silent=True) or {}
-    new = dict(CFG)
-    try:
-        for k, (lo, hi) in _LIM.items():
-            if k in d:
-                new[k] = max(lo, min(hi, float(d[k])))
-    except (TypeError, ValueError):
-        return jsonify(error="Gia tri khong hop le"), 400
-    if "global_on" in d:
-        new["global_on"] = bool(d["global_on"])
-    CFG.update(new)
-    with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
-        json.dump(CFG, f, indent=2)
-    return jsonify(CFG)
-
-
-for _cfg in _load_cfgs():
-    cams[_cfg["id"]] = Camera(_cfg)
-if cams and not os.path.exists(CAMERAS_FILE):
-    _save_cfgs()
-
-if __name__ == "__main__":
-    if not ADMIN_TOKEN:
-        print("[CANH BAO] Chua dat ADMIN_TOKEN — ai truy cap duoc URL deu them/sua/xoa duoc camera.")
-    try:
-        from waitress import serve
-        print("[SERVER] Chay voi waitress tren port 5000...")
-        serve(app, host="0.0.0.0", port=5000, threads=32, channel_timeout=300, cleanup_interval=30)
-    except ImportError:
-        print("[SERVER] waitress chua cai — chay Flask dev server (pip install waitress de on dinh hon)")
-        app.run(host="0.0.0.0", port=5000, threaded=True)
+def total_people():
+    """So nguoi duy nhat tren tat ca camera (da gop Re-ID)."""
+    if CFG["global_on"]:
+        return gt.snapshot()["unique_count"]
+    with cams_lock:
+        return sum(c.summary()[0]["person_count"] for c in cams.values())

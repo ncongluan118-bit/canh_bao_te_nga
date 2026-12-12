@@ -53,16 +53,13 @@ class HttpAlertRepository implements AlertRepository {
 
     List<AlertModel> serverAlerts = [];
     try {
-      final res = await DioClient().dio.get(
-        '/alerts',
-        queryParameters:
-            camId != null && camId.isNotEmpty ? {'cam': camId} : null,
-      );
+      final res = await DioClient().dio.get('/api/alerts');
       final raw = res.data as List<dynamic>? ?? [];
       serverAlerts = raw.map((item) {
-        final model = AlertModel.fromRestJson(item as Map<String, dynamic>);
+        final map = item as Map<String, dynamic>;
+        final model = AlertModel.fromFirebaseJson(map['id'].toString(), map);
         final existing = localById[model.id];
-        if (existing != null) {
+        if (existing != null && !model.acknowledged) {
           return model.copyWith(
             acknowledged: existing.acknowledged,
             falseAlarm: existing.falseAlarm,
@@ -114,7 +111,7 @@ class HttpAlertRepository implements AlertRepository {
   String imageUrl(String filename) {
     final base = DioClient().baseUrl ?? '';
     if (base.isEmpty) return '';
-    return '$base/alerts/${Uri.encodeComponent(filename)}';
+    return DioClient().withToken('$base/alerts/${Uri.encodeComponent(filename)}');
   }
 
   @override
@@ -127,6 +124,12 @@ class HttpAlertRepository implements AlertRepository {
 
   @override
   Future<void> acknowledge(String id, {bool falseAlarm = false}) async {
+    try {
+      await DioClient().dio.post('/api/alerts/${Uri.encodeComponent(id)}/ack',
+          data: {'by': AuthService().currentUser?.displayName ?? 'app', 'falseAlarm': falseAlarm});
+    } catch (_) {
+      // mất mạng: vẫn lưu trạng thái trong máy
+    }
     final localList = await _loadLocalHistory();
     final idx = localList.indexWhere((a) => a.id == id);
     if (idx != -1) {

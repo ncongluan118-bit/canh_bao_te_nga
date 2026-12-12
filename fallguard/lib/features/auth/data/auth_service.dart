@@ -4,8 +4,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
 import '../domain/models/user_model.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/firebase/system_db.dart';
+import '../../../core/notifications/notification_service.dart';
+import '../../alerts/data/firebase_alert_repository.dart';
 import '../../alerts/data/mock_alert_repository.dart';
-import '../../iot/data/mock_iot_repository.dart';
 
 /// Dịch vụ quản lý xác thực và phân vùng dữ liệu người dùng độc lập
 class AuthService {
@@ -346,7 +348,6 @@ class AuthService {
   /// Thông báo cho các kho dữ liệu chuyển sang phân vùng của người dùng mới
   void _notifyUserRepositories(String? userId) {
     MockAlertRepository().resetForUser(userId);
-    MockIotRepository().resetForUser(userId);
   }
 
   /// Đăng xuất hoàn toàn — xóa sạch phiên Firebase, dữ liệu app, bộ nhớ trong.
@@ -362,11 +363,15 @@ class AuthService {
       debugPrint('[AuthService] Firebase signOut: $e');
     }
 
+    // 1b. Ngừng nhận dữ liệu thời gian thực và thông báo của tài khoản này
+    await FirebaseAlertRepository().reset();
+    await NotificationService().stop();
+    await SystemDb().stop();
+
     // 2. Xóa dữ liệu phiên tạm trong bộ nhớ (giữ lại cấu hình API/Server đã lưu riêng theo userId
     //    để lần đăng nhập lại bằng tài khoản này không phải nhập lại URL máy chủ)
     if (currentId != null) {
       MockAlertRepository().clearForUser(currentId);
-      MockIotRepository().clearForUser(currentId);
     }
 
     // 3. Xóa toàn bộ SharedPreferences liên quan đến phiên đăng nhập và cấu hình tạm

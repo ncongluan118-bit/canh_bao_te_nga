@@ -21,9 +21,9 @@ class HttpCameraRepository implements CameraRepository {
     final base = DioClient().baseUrl ?? '';
     if (base.isEmpty) return '';
     if (selectedCamId != null && selectedCamId!.isNotEmpty) {
-      return '$base/video_feed?cam=${Uri.encodeQueryComponent(selectedCamId!)}';
+      return DioClient().withToken('$base/video_feed?cam=${Uri.encodeQueryComponent(selectedCamId!)}');
     }
-    return '$base/video_feed';
+    return DioClient().withToken('$base/video_feed');
   }
 
   Future<List<CameraInfoModel>> listCameras() async {
