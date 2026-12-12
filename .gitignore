@@ -1,4 +1,4 @@
-.venv/
+﻿.venv/
 venv/
 env/
 __pycache__/
@@ -15,4 +15,13 @@ key.properties
 **/google-services.json
 *serviceAccount*.json
 *firebase-adminsdk*.json
-alerts/
+Sever_DATN/alerts/
+
+# Bin lớn / cấu hình máy
+*.exe
+.vercel/
+local.properties
+.kotlin/
+.flutter-plugins-dependencies
+
+Sever_DATN/cameras.json
